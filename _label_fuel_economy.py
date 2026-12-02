@@ -23,8 +23,10 @@ Matching (the rule every fuel-economy repair since 2026-11-15 uses):
                         equal transmission and drive
 
 Source: EPA fueleconomy.gov complete file vehicles.csv.zip (U.S. government), last modified by EPA on
-2026-11-04, SHA-256 pinned below. The file is untrusted data: its path is an argument, it is read into
-memory, it must hold exactly one member, and that member is only parsed as CSV.
+2026-11-20, SHA-256 pinned below; the copy is kept in C:\\Users\\Robert\\repos\\kyr-data-sources\\epa\\2026-11-20\\
+with its SOURCE.txt. (The earlier pin, sha256 1d553896..., was lost with a cleared scratchpad on 2026-11-29; every
+stored line keeps the same EPA ids under the newer file.) The file is untrusted data: its path is an argument, it is
+read into memory, it must hold exactly one member, and that member is only parsed as CSV.
 
     python -I _label_fuel_economy.py <path to vehicles.csv.zip>
         DRY RUN. Checks the file's hash, plans every line, writes the review report
@@ -62,7 +64,7 @@ import fe_labels                          # noqa: E402  (files/)
 
 DB = os.path.join(ROOT, "wrench_vehicles.db")
 PLAN_FILE = os.path.join(ROOT, "_label_fuel_economy_plan_cache.json")      # gitignored (*_cache.json)
-ZIP_SHA256 = "1d553896a77898f6cf47128281337af268df053c90dc1365891c7c8abff82c82"
+ZIP_SHA256 = "5aedc6ba26b38ffbfa7c5995a3c686b51af7151b7becc63e350a4d94ca4e25b4"     # EPA's file of 2026-11-20
 ZIP_MAX = 50 * 1024 * 1024
 CSV_MAX = 200 * 1024 * 1024
 BARE_FROZEN = 424
