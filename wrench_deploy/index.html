@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="kyr-version" content="2026-12-01-fe-revised">
+<meta name="kyr-version" content="2026-12-11-garage-return">
 <title>Know Your Ride - Vehicle Maintenance Reference</title>
 <script>
 /* One-shot self-heal: any browser still controlled by the old kyr-v1 service worker
@@ -659,11 +659,14 @@ body{background:var(--bg)}
 .kyr-g-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#1b1d22;color:#fff;border:1px solid var(--accent);border-radius:10px;padding:12px 16px;font-family:'Manrope',sans-serif;font-size:13px;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:9999;display:flex;align-items:center;gap:14px}
 .kyr-g-toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
 .kyr-g-toast .x{cursor:pointer;color:var(--faint);font-size:15px}
-.m-gstar{background:none;border:none;cursor:pointer;font-size:22px;line-height:1;color:var(--faint);padding:0 8px;transition:color .15s,transform .1s;align-self:center}
-.m-gstar.on{color:var(--accent)}
-.m-gstar:hover{transform:scale(1.14)}
+.m-garage-action{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:6px 22px;background:var(--panel);border-bottom:1px solid var(--border)}
+.m-garage-action[hidden]{display:none}
+.m-garage-button{min-height:44px;padding:6px 12px;border:1px solid var(--accent);border-radius:8px;background:transparent;color:var(--accent);cursor:pointer;font:700 13px 'Manrope',sans-serif}
+.m-garage-button:hover{background:rgba(255,184,0,.08)}
+.m-garage-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m-garage-hint{flex:1 1 165px;color:var(--dim);font:500 12px/1.45 'Manrope',sans-serif}
 </style>
-  <div id="kyr-garage-strip" class="kyr-gs"></div>
+  <div id="kyr-garage-strip" class="kyr-gs" role="region" aria-label="Saved vehicles" tabindex="-1"></div>
   <div id="kyr-hero-search" class="kyr-hs">
     <div class="kyr-hs-inner">
       <div class="kyr-hs-title">Find Your Vehicle</div>
@@ -801,8 +804,11 @@ body{background:var(--bg)}
     <div class="m-top">
       <button class="m-back" onclick="backToSearch()">&#8592; Change Vehicle</button>
       <div class="m-title" id="m-title">-</div>
-      <button class="m-gstar" id="m-gstar" type="button" aria-pressed="false" aria-label="Save to Garage" title="Save to Garage" onclick="kyrGarageToggle()">&#9734;</button>
       <div class="m-close" tabindex="0" role="button" aria-label="Close" onclick="closeModal()">&#10005;</div>
+    </div>
+    <div class="m-garage-action" id="m-garage-action" hidden>
+      <button type="button" class="m-garage-button" id="m-garage-button" aria-describedby="m-garage-hint" onclick="kyrGarageAction()">Save to Garage</button>
+      <span class="m-garage-hint" id="m-garage-hint" role="status"></span>
     </div>
     <div class="m-tabs" id="m-tab-bar"></div>
     <div class="m-body paper" id="m-body"></div>
@@ -1580,7 +1586,7 @@ function openModal(vid,tab){
   curTab=tab||'overview';renderMTabs(v);renderMBody(v);
   document.getElementById('overlay').classList.add('open');
   document.body.style.overflow='hidden';
-  __kyrCurV=vid;kyrModalOpenURL(vid);if(window.kyrGarageSyncStar)kyrGarageSyncStar(vid);
+  __kyrCurV=vid;kyrModalOpenURL(vid);if(window.kyrGarageSyncAction)kyrGarageSyncAction(vid);
 }
 
 function renderMTabs(v){
@@ -1992,7 +1998,7 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
   function curV(){try{return (typeof __kyrCurV!=='undefined')?__kyrCurV:null;}catch(e){return null;}}
   function veh(vid){try{return (typeof VEH!=='undefined')?VEH[vid]:null;}catch(e){return null;}}
   function load(){try{var a=JSON.parse(localStorage.getItem(LS)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
-  function store(a){try{localStorage.setItem(LS,JSON.stringify(a));}catch(e){}}
+  function store(a){try{localStorage.setItem(LS,JSON.stringify(a));return true;}catch(e){return false;}}
   function keyOf(v){return (v.id!=null&&v.id!=='')?('id:'+v.id):(v.vin?('vin:'+String(v.vin).toUpperCase()):('x:'+v.year+'|'+v.make+'|'+v.model));}
   function findIdx(a,v){var k=keyOf(v);for(var i=0;i<a.length;i++){if(keyOf(a[i])===k)return i;}return -1;}
   function mid(v){return v.id!=null?String(v.id):(v.vin?('vin-'+v.vin):null);}
@@ -2019,15 +2025,16 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     return 'Garage full (2) &#8212; Go Pro to save up to 5 &#8594;';
   }
 
-  function syncStar(vid){
-    var b=$('m-gstar');if(!b)return;
-    var v=veh(vid);if(!v){b.style.display='none';return;}
-    b.style.display='';
-    var on=findIdx(load(),v)>=0;
-    b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
-    b.title=on?'In your garage - click to remove':'Save to Garage';b.innerHTML=on?'&#9733;':'&#9734;';
+  function syncGarageAction(vid){
+    var row=$('m-garage-action'),btn=$('m-garage-button'),hint=$('m-garage-hint');
+    if(!row||!btn||!hint)return;
+    var v=veh(vid);row.hidden=!v;if(!v)return;
+    var saved=findIdx(load(),v)>=0;
+    btn.textContent=saved?'View Garage':'Save to Garage';
+    var note=saved?'Saved in this browser. Find it again under Garage.':'Save this vehicle for next time. No account needed.';
+    if(hint.textContent!==note)hint.textContent=note;
   }
-  window.kyrGarageSyncStar=syncStar;
+  window.kyrGarageSyncAction=syncGarageAction;
 
   function render(){
     var wrap=$('kyr-garage-strip');if(!wrap)return;
@@ -2052,22 +2059,34 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
   }
   window.kyrGarageRender=render;
 
-  window.kyrGarageToggle=function(){
+  window.kyrGarageAction=function(){
     var vid=curV();if(vid==null)return;var v=veh(vid);if(!v)return;
-    var a=load();var i=findIdx(a,v);
-    if(i>=0){var rm=a[i];a.splice(i,1);store(a);render();syncStar(vid);
-      if(authed())api({action:'remove',vehicle_id:(rm.id!=null?rm.id:rm.vin)});return;}
+    var a=load();
+    if(findIdx(a,v)>=0){
+      __kyrPushedModal=false;closeModalUI();
+      try{sessionStorage.removeItem('kyr_last_vehicle');}catch(e){}
+      switchTab('garage');window.scrollTo(0,0);
+      var wrap=$('kyr-garage-strip');if(wrap)wrap.focus({preventScroll:true});
+      return;
+    }
     if(a.length>=capNow()){toast(capMsg());return;}
-    var nr=rec(v);a.push(nr);store(a);render();syncStar(vid);
+    var nr=rec(v);a.push(nr);
+    if(!store(a)){
+      var hint=$('m-garage-hint');
+      if(hint)hint.textContent='Could not save in this browser. Check that site storage is allowed.';
+      return;
+    }
+    render();syncGarageAction(vid);
     if(authed())api({action:'add',vehicle:nr},function(o){
-      if(o&&o.s>=400&&o.s!==409&&o.d){ // 409 = already on server (fine); other 4xx => roll back local
-        var b=load();var j=findIdx(b,nr);if(j>=0){b.splice(j,1);store(b);render();syncStar(vid);}
+      if(o&&o.s>=400&&o.s!==409&&o.d){ // 409 = already on server (fine); other errors roll back local
+        var b=load();var j=findIdx(b,nr);
+        if(j>=0){b.splice(j,1);store(b);render();var cv=curV();if(cv!=null)syncGarageAction(cv);}
         toast((o.d.error)||'Could not save to your garage.');
       }
     });
   };
   window.kyrGarageOpen=function(id){if(id!=null&&typeof openModal==='function')openModal(id);};
-  window.kyrGarageDel=function(i){var a=load();if(i<0||i>=a.length)return;var v=a[i];a.splice(i,1);store(a);render();var cv=curV();if(cv!=null)syncStar(cv);
+  window.kyrGarageDel=function(i){var a=load();if(i<0||i>=a.length)return;var v=a[i];a.splice(i,1);store(a);render();var cv=curV();if(cv!=null)syncGarageAction(cv);
     if(authed())api({action:'remove',vehicle_id:(v.id!=null?v.id:v.vin)});};
   window.kyrGarageMi=function(i){
     var a=load();if(i<0||i>=a.length)return;
@@ -2085,7 +2104,7 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
   };
 
   window.kyrGarage={
-    onLogout:function(){try{localStorage.removeItem(LS);}catch(e){}render();var cv=curV();if(cv!=null)syncStar(cv);},
+    onLogout:function(){try{localStorage.removeItem(LS);}catch(e){}render();var cv=curV();if(cv!=null)syncGarageAction(cv);},
     onAuth:function(tier){
       if(!authed())return;
       api({action:'list'},function(o){
@@ -2105,7 +2124,7 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
           v.mileage=mx;
           if(mx!=null&&(sm==null||mx>sm))api({action:'mileage',vehicle_id:(v.id!=null?v.id:v.vin),mileage:mx}); // merge = max()
         });
-        store(merged);render();var cv=curV();if(cv!=null)syncStar(cv);
+        store(merged);render();var cv=curV();if(cv!=null)syncGarageAction(cv);
         if(dropped>0)toast(dropped+' vehicle'+(dropped>1?'s':'')+' couldn&#8217;t sync &#8212; garage full at '+sCap+'. '+(isPro()?'Remove one to add more.':'Go Pro for 5 &#8594;'),true);
       });
     }
