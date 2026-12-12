@@ -629,6 +629,14 @@ body{background:var(--bg)}
 .kyr-gc-mi:hover{background:rgba(255,184,0,.08)}
 .kyr-gc-x{flex:0 0 auto;background:none;border:none;border-left:1px solid var(--border);color:var(--faint);font-size:16px;line-height:1;padding:0 11px;cursor:pointer}
 .kyr-gc-x:hover{color:var(--red,#ef4444);background:rgba(239,68,68,.08)}
+.kyr-gcard-pilot{flex-wrap:wrap;max-width:360px}
+.kyr-gcard-pilot .kyr-gc-main,.kyr-gcard-pilot .kyr-gc-mi,.kyr-gcard-pilot .kyr-gc-x{min-height:44px}
+.kyr-gc-plan{flex:1 0 100%;min-width:0;border-top:1px solid var(--border);padding:10px 12px 5px;font:600 13px/1.4 'Manrope',sans-serif;color:var(--text)}
+.kyr-gc-plan-title{display:block;font-weight:800}
+.kyr-gc-plan-detail{display:block;margin-top:3px;font-weight:500;color:var(--dim)}
+.kyr-gc-plan-action{display:inline-block;min-height:44px;max-width:100%;padding:5px 10px;margin:3px 0 0 -10px;border:0;border-radius:5px;background:transparent;color:var(--accent);font:800 13px/1.3 'Manrope',sans-serif;cursor:pointer;text-align:left}
+.kyr-gc-plan-action:hover{text-decoration:underline}
+.kyr-gc-plan-action:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .kyr-g-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#1b1d22;color:#fff;border:1px solid var(--accent);border-radius:10px;padding:12px 16px;font-family:'Manrope',sans-serif;font-size:13px;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:9999;display:flex;align-items:center;gap:14px}
 .kyr-g-toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
 .kyr-g-toast .x{cursor:pointer;color:var(--faint);font-size:15px}
@@ -2011,7 +2019,16 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
   }
   window.kyrGarageSyncAction=syncGarageAction;
 
+  function planHTML(vid,i,plan){
+    if(!plan)return '';
+    var call=plan.action==='mileage'?'kyrGarageMi('+i+')':'kyrGarageOpen('+Number(vid)+',\''+plan.action+'\')';
+    return '<strong class="kyr-gc-plan-title">'+esc(plan.title)+'</strong>'
+      +'<span class="kyr-gc-plan-detail">'+esc(plan.detail)+'</span>'
+      +'<button type="button" class="kyr-gc-plan-action" onclick="'+call+'">'+esc(plan.label)+'</button>';
+  }
+  var renderSeq=0;
   function render(){
+    var seq=++renderSeq;
     var wrap=$('kyr-garage-strip');if(!wrap)return;
     var a=load();
     var head='<div class="kyr-gs-head">YOUR GARAGE'
@@ -2021,16 +2038,26 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     if(!a.length){wrap.innerHTML=head+'<div class="kyr-gs-empty">&#9733; Save a vehicle to start your garage</div>';return;}
     var cards=a.map(function(v,i){
       var miTxt=(v.mileage!=null&&v.mileage!=='')?(Number(v.mileage).toLocaleString()+' mi'):'+ mileage';
-      return '<div class="kyr-gcard">'
+      var plan=window.kyrDue&&kyrDue.garageOil(v.id,v.mileage,false);
+      return '<div class="kyr-gcard'+(plan?' kyr-gcard-pilot':'')+'">'
         +'<div class="kyr-gc-main" role="button" tabindex="0" onclick="kyrGarageOpen('+(v.id!=null?v.id:'null')+')">'
         +'<div class="kyr-gc-name">'+esc(v.year+' '+v.make+' '+v.model)+'</div>'
         +'<div class="kyr-gc-sub">'+esc(v.engine||v.trim||'-')+'</div><span class="kyr-gc-badge" id="kyr-gcb-'+(v.id!=null?v.id:'x')+'"></span></div>'
         +'<div class="kyr-gc-mi" role="button" tabindex="0" title="Edit mileage" onclick="kyrGarageMi('+i+')">'+esc(miTxt)+'</div>'
         +'<button class="kyr-gc-x" type="button" title="Remove from garage" onclick="kyrGarageDel('+i+')">&#215;</button>'
+        +(plan?'<div id="kyr-gcp-'+Number(v.id)+'" class="kyr-gc-plan" aria-live="polite">'+planHTML(v.id,i,plan)+'</div>':'')
         +'</div>';
     }).join('');
     wrap.innerHTML=head+'<div class="kyr-gs-row">'+cards+'</div>';
-    if(window.kyrDue){a.forEach(function(v){kyrDue.ensure(v.id,function(){var el=document.getElementById('kyr-gcb-'+(v.id!=null?v.id:'x'));if(el)el.innerHTML=kyrDue.badgeHTML(v.id);});});}
+    if(window.kyrDue){a.forEach(function(v,i){kyrDue.ensure(v.id,function(ok){
+      if(seq!==renderSeq)return;
+      var el=$('kyr-gcb-'+(v.id!=null?v.id:'x')), plan=kyrDue.garageOil(v.id,v.mileage,ok===false), card=$('kyr-gcp-'+Number(v.id));
+      if(el)el.innerHTML=kyrDue.badgeHTML(v.id,!!plan);
+      if(card&&plan){
+        var html=planHTML(v.id,i,plan);
+        if(card.innerHTML!==html&&!card.contains(document.activeElement))card.innerHTML=html;
+      }
+    });});}
   }
   window.kyrGarageRender=render;
 
@@ -2060,7 +2087,11 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
       }
     });
   };
-  window.kyrGarageOpen=function(id){if(id!=null&&typeof openModal==='function')openModal(id);};
+  window.kyrGarageOpen=function(id,tab){
+    if(id==null||typeof openModal!=='function'||!veh(id))return;
+    openModal(id);
+    if(tab&&(tab==='history'||tab==='maint')&&typeof switchMTab==='function')switchMTab(tab,id);
+  };
   window.kyrGarageDel=function(i){var a=load();if(i<0||i>=a.length)return;var v=a[i];a.splice(i,1);store(a);render();var cv=curV();if(cv!=null)syncGarageAction(cv);
     if(authed())api({action:'remove',vehicle_id:(v.id!=null?v.id:v.vin)});};
   window.kyrGarageMi=function(i){
@@ -2176,18 +2207,23 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
       +'<div id="kyr-sl-list" class="kyr-sl-list"><div class="kyr-sl-empty">Loading service history...</div></div></div>';
   };
 
+  var listSeq=0;
   window.kyrSlLoad=function(){
     var box=$('kyr-sl-list'); if(!box)return;
-    var t=tok();
+    var t=tok(),vid=curVid(),seq=++listSeq;
+    function current(){return seq===listSeq&&tok()===t&&curVid()===vid&&$('kyr-sl-list')===box;}
     if(!t){box.innerHTML='<div class="kyr-sl-empty">Sign in to log and view your service history.<br><a class="kyr-auth-link" onclick="kyrOpenLogin&&kyrOpenLogin()">Sign in</a></div>';return;}
     box.innerHTML='<div class="kyr-sl-empty">Loading service history...</div>';
-    fetch('/api/service-log',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({action:'list',vehicle_id:curVid()})})
+    function unavailable(){if(current())box.innerHTML='<div class="kyr-sl-empty">Could not load your service log. Please try again.</div>';}
+    fetch('/api/service-log',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({action:'list',vehicle_id:vid})})
       .then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});}).then(function(o){
+        if(!current())return;
         if(o.s===401){box.innerHTML='<div class="kyr-sl-empty">Your session expired.<br><a class="kyr-auth-link" onclick="kyrOpenLogin&&kyrOpenLogin()">Sign in</a> to view your service log.</div>';return;}
-        var d=o.d||{}; STATE.entries=d.entries||[]; STATE.count=d.count||0; STATE.isPro=!!d.isPro; STATE.limit=d.limit||3;
-        if(window.kyrDue){kyrDue.setLog(curVid(),STATE.entries);if(typeof kyrGarageRender==='function')kyrGarageRender();}
+        var d=o.d||{}; if(o.s!==200||d.ok!==true||!Array.isArray(d.entries)){unavailable();return;}
+        STATE.entries=d.entries; STATE.count=d.count||0; STATE.isPro=!!d.isPro; STATE.limit=d.limit||3;
+        if(window.kyrDue){kyrDue.setLog(vid,STATE.entries);if(typeof kyrGarageRender==='function')kyrGarageRender();}
         kyrSlRender();
-      }).catch(function(){box.innerHTML='<div class="kyr-sl-empty">Could not load your service log. Please try again.</div>';});
+      }).catch(unavailable);
   };
 
   function nextDue(x){ return (window.kyrDue)?kyrDue.nextDueLine(curVid(),x):''; }
@@ -2299,11 +2335,88 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
   function keyOfDesc(desc){var s=String(desc||'');for(var i=0;i<SERVICE_MATCH.length;i++){var m=SERVICE_MATCH[i];if(m.re.test(s)&&!(m.not&&m.not.test(s)))return m.key;}return null;}
   function keyOfType(t){for(var i=0;i<SERVICE_MATCH.length;i++){if(SERVICE_MATCH[i].types.indexOf(t)>=0)return SERVICE_MATCH[i].key;}return null;}
 
-  var SLCACHE={};
-  function fetchLog(vid,cb){var t=tok();if(!t){cb(null);return;}
-    fetch('/api/service-log',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({action:'list',vehicle_id:vid})})
-      .then(function(r){return r.json();}).then(function(d){cb((d&&d.entries)||[]);}).catch(function(){cb(null);});}
-  function ensure(vid,cb){if(SLCACHE[vid]||!authed()){cb&&cb();return;}fetchLog(vid,function(e){if(e!=null)SLCACHE[vid]=e;cb&&cb();});}
+  var SLCACHE=Object.create(null), CACHE_TOKEN, PENDING=Object.create(null);
+  function logCache(t){
+    if(t!==CACHE_TOKEN){CACHE_TOKEN=t;SLCACHE=Object.create(null);PENDING=Object.create(null);}
+    return SLCACHE;
+  }
+  function fetchLog(vid,t){
+    return fetch('/api/service-log',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({action:'list',vehicle_id:vid})})
+      .then(function(r){if(r.status!==200)return null;return r.json();})
+      .then(function(d){return d&&d.ok===true&&Array.isArray(d.entries)?d.entries:null;}).catch(function(){return null;});
+  }
+  function ensure(vid,cb){
+    var t=tok(),cache=logCache(t),pending=PENDING;
+    if(!t||vid==null||Array.isArray(cache[vid])){if(cb)cb(true);return;}
+    if(!pending[vid])pending[vid]=fetchLog(vid,t);
+    var request=pending[vid];
+    request.then(function(entries){
+      if(tok()!==t||logCache(t)!==cache)return;
+      if(pending[vid]===request){delete pending[vid];if(entries!==null&&!Array.isArray(cache[vid]))cache[vid]=entries;}
+      if(cb)cb(Array.isArray(cache[vid]));
+    });
+  }
+
+  // A small exact-configuration pilot, not a generic interval. Bind each
+  // selection to its existing verified normal-schedule row. No new spec values.
+  var GARAGE_OIL_PILOT={38739:726271,676:725887,12981:725865};
+  function garageOil(vid,currentMi,unavailable){
+    var v=veh(vid), rowId=GARAGE_OIL_PILOT[vid];
+    if(!rowId||!v||!Array.isArray(v.maint))return null;
+    var oil=v.maint.filter(function(s){return s.ver===1&&keyOfDesc(s.desc)==='oil';});
+    if(oil.length!==1||oil[0].id!==rowId||oil[0].notes!=='standard')return null;
+    var s=oil[0];
+    if(!Number.isSafeInteger(s.mi)||s.mi<=0||!Number.isSafeInteger(s.mo)||s.mo<=0)return null;
+    var interval='Oil & filter: '+nf(s.mi)+' mi or '+s.mo+' months';
+    var basis='Normal schedule, whichever comes first.';
+    var t=tok(), entries=logCache(t)[vid];
+    if(!t)return {title:interval,detail:basis,label:'View maintenance',action:'maint'};
+    if(!entries)return {title:interval,detail:basis+(unavailable?' Service history unavailable.':''),label:'View service log',action:'history'};
+    var records=entries.filter(function(e){return e&&keyOfType(e.service_type)==='oil';});
+    if(!records.length)return {title:'Add your last oil change',detail:'Normal schedule: '+nf(s.mi)+' mi or '+s.mo+' months, whichever comes first.',label:'View service log',action:'history'};
+    var now=today(), latest=null, conflicted=false, milesByDay={};
+    records.forEach(function(e){
+      var date=calendarDate(e.date), mi=validMiles(e.mileage);
+      if(!date||date>now||mi==null){conflicted=true;return;}
+      var day=date.getTime();
+      if(milesByDay[day]!=null&&milesByDay[day]!==mi)conflicted=true;
+      milesByDay[day]=mi;
+      if(!latest||date>latest.date)latest={date:date,mi:mi};
+    });
+    var lastMi=null;
+    Object.keys(milesByDay).map(Number).sort(function(a,b){return a-b;}).forEach(function(day){
+      if(lastMi!=null&&milesByDay[day]<lastMi)conflicted=true;
+      lastMi=milesByDay[day];
+    });
+    if(!latest||conflicted)return {title:'Check the oil change entries',detail:'The log has conflicting dates or mileage. No personalized estimate yet.',label:'View service log',action:'history'};
+    var current=validMiles(currentMi), goal=latest.mi+s.mi, due=calendarMonths(latest.date,s.mo);
+    var afterDate=now>=due, afterMiles=current!=null&&current>=goal;
+    var inconsistent=current!=null&&current<latest.mi;
+    if(inconsistent)return {title:'Check current mileage',detail:'Saved mileage is lower than the last oil change entry.',label:'Update mileage',action:'mileage'};
+    var target='By '+nf(goal)+' mi or '+due.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+', whichever comes first.';
+    return {
+      title:afterDate?'Oil & filter: date reached':afterMiles?'Oil & filter: mileage reached':'Next oil & filter change',
+      detail:target+' Based on your log and normal schedule.',
+      label:current==null?'Add current mileage':'View service log',
+      action:current==null?'mileage':'history'
+    };
+  }
+  function validMiles(value){
+    if(value==null||(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value))))return null;
+    var n=Number(value);
+    return Number.isSafeInteger(n)&&n>=0&&n<=1500000?n:null;
+  }
+  function calendarDate(value){
+    var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value||''));
+    if(!m)return null;
+    var y=+m[1],mo=+m[2]-1,d=+m[3],date=new Date(y,mo,d);
+    return date.getFullYear()===y&&date.getMonth()===mo&&date.getDate()===d?date:null;
+  }
+  function calendarMonths(date,months){
+    var year=date.getFullYear(), month=date.getMonth()+months;
+    var day=Math.min(date.getDate(),new Date(year,month+1,0).getDate());
+    return new Date(year,month,day);
+  }
 
   function garageMi(vid){try{var a=JSON.parse(localStorage.getItem('kyr_garage')||'[]');for(var i=0;i<a.length;i++){if(a[i].id===vid)return (a[i].mileage!=null&&a[i].mileage!==''?parseInt(a[i].mileage,10):null);}}catch(e){}return null;}
   function parseDate(s){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]):null;}
@@ -2314,7 +2427,7 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
 
   function compute(vid){
     var v=veh(vid); if(!v||!v.maint||!v.maint.length) return {cls:'NONE'};
-    var entries=SLCACHE[vid]||[], gm=garageMi(vid), maxLog=null;
+    var entries=logCache(tok())[vid]||[], gm=garageMi(vid), maxLog=null;
     entries.forEach(function(e){var n=Number(e.mileage);if(!isNaN(n)&&(maxLog==null||n>maxLog))maxLog=n;});
     var curMi=(gm!=null?gm:maxLog);
     var ivItems=[],monItems=[];
@@ -2351,9 +2464,18 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
 
   window.kyrDue={
     _match:SERVICE_MATCH, keyOfDesc:keyOfDesc, keyOfType:keyOfType, compute:compute, ensure:ensure,
-    setLog:function(vid,e){SLCACHE[vid]=e||[];}, invalidate:function(vid){delete SLCACHE[vid];},
-    badgeHTML:function(vid){
+    setLog:function(vid,e){logCache(tok())[vid]=e||[];},
+    invalidate:function(vid){delete logCache(tok())[vid];delete PENDING[vid];},
+    garageOil:garageOil,
+    badgeHTML:function(vid,omitOil){
       var d=compute(vid);
+      // Keep existing non-oil warnings while the pilot owns the oil message.
+      if(omitOil){
+        var other=(d.items||[]).filter(function(i){return i.key!=='oil'&&i.state!=='OK';});
+        if(!other.length)return '';
+        var lead=other.find(function(i){return i.state==='DUE';})||other[0];
+        d={cls:'HAS_DUE',worst:lead.state,lead:lead,items:other};
+      }
       if(d.cls==='HAS_DUE'){
         if(d.worst==='DUE'){var extra=d.items.filter(function(i){return i.state==='DUE';}).length-1;return '<span class="kyr-due kyr-due-now">&#9888; '+esc(NAME[d.lead.key]||d.lead.key)+' due'+(extra>0?(' +'+extra):'')+'</span>';}
         if(d.worst==='SOON')return '<span class="kyr-due kyr-due-soon">'+esc(NAME[d.lead.key]||d.lead.key)+' due soon</span>';
