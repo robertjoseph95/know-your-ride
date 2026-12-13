@@ -51,7 +51,7 @@ for(const file of ['wrench_demo.html','wrench_deploy/index.html']){
   test(file+': a successful empty history prompts for the last service, not an overdue claim',()=>{
     const e=boot(html,{token:'fixture'});
     e.kyrDue.setLog(676,[]);
-    assert.match(e.kyrDue.garageOil(676,90000,false).title,/Add your last oil change/);
+    assert.match(e.kyrDue.garageOil(676,90000,false).title,/No oil change logged/);
     assert.equal(e.kyrDue.garageOil(676,90000,false).action,'history');
   });
   test(file+': uses one whole service record and lets date or actual entered mileage trigger',()=>{
@@ -85,6 +85,94 @@ for(const file of ['wrench_demo.html','wrench_deploy/index.html']){
     e.kyrDue.setLog(676,[oil(38000,'2024-02-29')]);
     assert.match(e.kyrDue.garageOil(676,null,false).title,/date reached/);
     assert.match(e.kyrDue.garageOil(676,null,false).detail,/Feb 28, 2025/);
+    const row=e.VEH[676].maint[0], entry=oil(38000,'2024-02-29');
+    assert.match(e.kyrDue.itemTagFor(676,row),/Due estimate: By 45,500 mi or Feb 28, 2025/);
+    assert.match(e.kyrDue.nextDueLine(676,entry),/Estimate from this entry. By 45,500 mi or Feb 28, 2025/);
+    assert.equal(e.kyrDue.compute(676).items.find(x=>x.key==='oil').dueDate.getDate(),28);
+  });
+  test(file+': Santa Fe guards observed and projected schedule boundaries in all three views',()=>{
+    const id=12981;
+    for(const [last,current,extra] of [
+      [92000,91999],[98000,99999],[98000,null],[70000,100000],[70000,100001],
+      [70000,null,{service_type:'Tire Rotation',date:'2026-12-01',mileage:101000}]
+    ]) {
+      const e=boot(html,{token:'fixture'});
+      const saved=[{id,mileage:current}];
+      e.localStorage.setItem('kyr_garage',JSON.stringify(saved));
+      const entry=oil(last,'2026-11-15');
+      e.kyrDue.setLog(id,extra?[extra,entry]:[entry]);
+      const card=e.kyrDue.garageOil(id,current,false), row=e.VEH[id].maint[0];
+      assert.match(card.title,/Check applicable oil schedule/);
+      assert.match(card.detail,/No normal-use estimate/);
+      assert.equal(card.action,'maint');
+      assert.match(e.kyrDue.itemTagFor(id,row),/Normal-use reference only/);
+      assert.match(e.kyrDue.nextDueLine(String(id),entry),/No normal-use estimate/);
+      assert.equal((e.kyrDue.compute(id).items||[]).some(x=>x.key==='oil'),false);
+    }
+    const e=boot(html,{token:'fixture'});
+    e.localStorage.setItem('kyr_garage',JSON.stringify([{id,mileage:74000}]));
+    const entry=oil(70000,'2026-11-15'), row=e.VEH[id].maint[0];
+    e.kyrDue.setLog(id,[entry]);
+    assert.match(e.kyrDue.garageOil(id,74000,false).detail,/By 78,000 mi or Nov 15, 2027/);
+    assert.match(e.kyrDue.itemTagFor(id,row),/By 78,000 mi or Nov 15, 2027/);
+    assert.match(e.kyrDue.nextDueLine(id,entry),/By 78,000 mi or Nov 15, 2027/);
+    assert.equal(e.kyrDue.compute(id).items.find(x=>x.key==='oil').dueMi,78000);
+  });
+  test(file+': high-mileage rule is not applied to the other pilot vehicles',()=>{
+    const e=boot(html,{token:'fixture'});
+    for(const id of [676,38739]){
+      const entry=oil(104000,'2026-11-15');
+      e.localStorage.setItem('kyr_garage',JSON.stringify([{id,mileage:105000}]));
+      e.kyrDue.setLog(id,[entry]);
+      assert.match(e.kyrDue.garageOil(id,105000,false).detail,/By 111,500 mi/);
+      assert.match(e.kyrDue.itemTagFor(id,e.VEH[id].maint[0]),/By 111,500 mi/);
+      assert.match(e.kyrDue.nextDueLine(id,entry),/By 111,500 mi/);
+    }
+  });
+  test(file+': maintenance uses the latest oil entry; expanded history names its own entry',()=>{
+    const e=boot(html,{token:'fixture'});
+    const old=oil(38000,'2025-02-18'), recent=oil(46000,'2026-02-26');
+    e.localStorage.setItem('kyr_garage',JSON.stringify([{id:676,mileage:50000}]));
+    e.kyrDue.setLog(676,[old,recent]);
+    const row=e.VEH[676].maint[0];
+    assert.match(e.kyrDue.itemTagFor(676,row),/By 53,500 mi or Feb 26, 2027/);
+    assert.match(e.kyrDue.nextDueLine(676,old),/Estimate from this entry. By 45,500 mi or Feb 18, 2026/);
+    e.kyrDue.setLog(676,[old,recent,oil(45000,'2026-11-29')]);
+    assert.match(e.kyrDue.itemTagFor(676,row),/Check your oil change entries/);
+    assert.match(e.kyrDue.nextDueLine(676,recent),/Check your oil change entries/);
+    assert.doesNotMatch(e.kyrDue.badgeHTML(676),/Oil due/);
+  });
+  test(file+': conflicting receipt mileage never combines with the other record date',()=>{
+    const id=12981, current=47000, recent=oil(38000,'2026-11-15');
+    const e=boot(html,{token:'fixture',date:[2026,11,13]});
+    const row=e.VEH[id].maint[0];
+    e.localStorage.setItem('kyr_garage',JSON.stringify([{id,mileage:current}]));
+    e.kyrDue.setLog(id,[oil(43000,'2026-10-15'),recent]);
+    const card=e.kyrDue.garageOil(id,current,false);
+    assert.match(card.title,/Check the oil change entries/);
+    assert.equal(card.action,'history');
+    assert.match(e.kyrDue.itemTagFor(id,row),/Check your oil change entries/);
+    assert.match(e.kyrDue.nextDueLine(id,recent),/Check your oil change entries/);
+    assert.doesNotMatch(e.kyrDue.itemTagFor(id,row),/51,000/);
+    e.kyrDue.setLog(id,[oil(35000,'2026-10-15'),recent]);
+    assert.match(e.kyrDue.garageOil(id,current,false).title,/mileage reached/);
+    assert.match(e.kyrDue.itemTagFor(id,row),/Due estimate: By 46,000 mi or Nov 15, 2027/);
+  });
+  test(file+': a delayed maintenance response does not redraw a different vehicle',()=>{
+    const callbacks=[];
+    const body={innerHTML:''};
+    const env={curTab:'maint',__kyrCurV:676,window:{kyrDue:true},kyrDue:{ensure:(id,cb)=>callbacks.push(cb)},
+      renderMaintGated:v=>String(v.id),renderOverview(){},renderHistory(){},renderSafetyTab(){},
+      document:{getElementById:()=>body}};
+    const fn=html.slice(html.indexOf('function renderMBody(v){'),html.indexOf('function closeModalUI(){'));
+    vm.runInNewContext(fn,env);
+    env.renderMBody({id:676});
+    env.__kyrCurV='12981';
+    env.renderMBody({id:12981});
+    body.innerHTML='waiting';
+    callbacks[1]();
+    callbacks[0]();
+    assert.equal(body.innerHTML,'12981');
   });
   test(file+': failed history differs from empty; requests coalesce and can be retried',async()=>{
     let calls=0;
@@ -95,7 +183,7 @@ for(const file of ['wrench_demo.html','wrench_deploy/index.html']){
     assert.match(e.kyrDue.garageOil(676,50000,true).detail,/history unavailable/);
     assert.equal(await check(),true);
     assert.equal(calls,2);
-    assert.match(e.kyrDue.garageOil(676,50000,false).title,/Add your last oil change/);
+    assert.match(e.kyrDue.garageOil(676,50000,false).title,/No oil change logged/);
   });
   test(file+': a stale account response never supplies the new account’s saved-car card',async()=>{
     let resolveOld,calledOld=false;
@@ -108,7 +196,7 @@ for(const file of ['wrench_demo.html','wrench_deploy/index.html']){
     resolveOld(reply(200,{ok:true,entries:[oil(10000,'2024-06-05')]}));
     await new Promise(setImmediate);
     assert.equal(calledOld,false);
-    assert.match(e.kyrDue.garageOil(676,40000,false).title,/Add your last oil change/);
+    assert.match(e.kyrDue.garageOil(676,40000,false).title,/No oil change logged/);
     e.localStorage.setItem('kyr_session','');
     assert.equal(e.kyrDue.garageOil(676,40000,false).action,'maint');
   });

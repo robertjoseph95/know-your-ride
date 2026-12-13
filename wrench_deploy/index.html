@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="kyr-version" content="2026-12-12-garage-next-service">
+<meta name="kyr-version" content="2026-12-13-garage-oil-consistency">
 <title>Know Your Ride - Vehicle Maintenance Reference</title>
 <script>
 /* One-shot self-heal: any browser still controlled by the old kyr-v1 service worker
@@ -1623,7 +1623,7 @@ function renderMBody(v){
   var fns={overview:renderOverview,maint:renderMaintGated,history:renderHistory,safety:renderSafetyTab};
   document.getElementById('m-body').innerHTML=(fns[curTab]||renderOverview)(v);
   if(curTab==='history'){if(typeof kyrSlLoad==='function')kyrSlLoad();if(typeof kyrExpLoad==='function')kyrExpLoad();}
-  if(curTab==='maint'&&window.kyrDue)kyrDue.ensure(v.id,function(){if(curTab==='maint'){var _b=document.getElementById('m-body');if(_b)_b.innerHTML=renderMaintGated(v);}});
+  if(curTab==='maint'&&window.kyrDue)kyrDue.ensure(v.id,function(){if(curTab==='maint'&&__kyrCurV!=null&&Number(__kyrCurV)===v.id){var _b=document.getElementById('m-body');if(_b)_b.innerHTML=renderMaintGated(v);}});
 }
 
 function closeModalUI(){document.getElementById('overlay').classList.remove('open');document.body.style.overflow='';__kyrCurV=null;}
@@ -2382,25 +2382,22 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     });
   }
 
-  // A small exact-configuration pilot, not a generic interval. Bind each
-  // selection to its existing verified normal-schedule row. No new spec values.
+  // Exact configurations and their admitted normal-use oil rows only.
   var GARAGE_OIL_PILOT={38739:726271,676:725887,12981:725865};
-  function garageOil(vid,currentMi,unavailable){
+  var NORMAL_OIL_NOTE='Normal use only. Check your manual for severe use.';
+  var OIL_RANGE_NOTE="Use the owner's manual to choose the applicable schedule. No normal-use estimate is shown.";
+  function pilotOilRow(vid){
     var v=veh(vid), rowId=GARAGE_OIL_PILOT[vid];
     if(!rowId||!v||!Array.isArray(v.maint))return null;
     var oil=v.maint.filter(function(s){return s.ver===1&&keyOfDesc(s.desc)==='oil';});
     if(oil.length!==1||oil[0].id!==rowId||oil[0].notes!=='standard')return null;
     var s=oil[0];
-    if(!Number.isSafeInteger(s.mi)||s.mi<=0||!Number.isSafeInteger(s.mo)||s.mo<=0)return null;
-    var interval='Oil & filter: '+nf(s.mi)+' mi or '+s.mo+' months';
-    var basis='Normal schedule, whichever comes first.';
-    var t=tok(), entries=logCache(t)[vid];
-    if(!t)return {title:interval,detail:basis,label:'View maintenance',action:'maint'};
-    if(!entries)return {title:interval,detail:basis+(unavailable?' Service history unavailable.':''),label:'View service log',action:'history'};
-    var records=entries.filter(function(e){return e&&keyOfType(e.service_type)==='oil';});
-    if(!records.length)return {title:'Add your last oil change',detail:'Normal schedule: '+nf(s.mi)+' mi or '+s.mo+' months, whichever comes first.',label:'View service log',action:'history'};
-    var now=today(), latest=null, conflicted=false, milesByDay={};
-    records.forEach(function(e){
+    return Number.isSafeInteger(s.mi)&&s.mi>0&&Number.isSafeInteger(s.mo)&&s.mo>0?s:null;
+  }
+  function oilLogAnchor(entries,now){
+    var latest=null, conflicted=false, milesByDay=Object.create(null);
+    (entries||[]).forEach(function(e){
+      if(!e||keyOfType(e.service_type)!=='oil')return;
       var date=calendarDate(e.date), mi=validMiles(e.mileage);
       if(!date||date>now||mi==null){conflicted=true;return;}
       var day=date.getTime();
@@ -2413,17 +2410,57 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
       if(lastMi!=null&&milesByDay[day]<lastMi)conflicted=true;
       lastMi=milesByDay[day];
     });
-    if(!latest||conflicted)return {title:'Check the oil change entries',detail:'The log has conflicting dates or mileage. No personalized estimate yet.',label:'View service log',action:'history'};
-    var current=validMiles(currentMi), goal=latest.mi+s.mi, due=calendarMonths(latest.date,s.mo);
-    var afterDate=now>=due, afterMiles=current!=null&&current>=goal;
-    var inconsistent=current!=null&&current<latest.mi;
-    if(inconsistent)return {title:'Check current mileage',detail:'Saved mileage is lower than the last oil change entry.',label:'Update mileage',action:'mileage'};
-    var target='By '+nf(goal)+' mi or '+due.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+', whichever comes first.';
+    return {latest:latest,conflicted:conflicted};
+  }
+  function oilPilotState(vid,s,entries,currentMi,fromEntry){
+    var now=today(), current=validMiles(currentMi);
+    // Hyundai 2023 US Santa Fe Owner's Manual, pp. 9-7 to 9-8:
+    // normal use, then severe schedule after more than 10 years or 100,000 mi.
+    // At the mileage boundary (observed or projected) defer to the manual.
+    // This is not a due mileage. No in-service date or severe-use calculation.
+    function atBoundary(mi){return Number(vid)===12981&&mi!=null&&mi>=100000;}
+    if(atBoundary(current)||(Number(vid)===12981&&(entries||[]).some(function(e){
+      var d=e&&calendarDate(e.date);
+      return d&&d<=now&&atBoundary(validMiles(e.mileage));
+    })))return {kind:'schedule'};
+    var log=oilLogAnchor(entries,now);
+    if(log.conflicted)return {kind:'conflict'};
+    var a=log.latest;
+    if(fromEntry){
+      var date=calendarDate(fromEntry.date), mi=validMiles(fromEntry.mileage);
+      if(!date||date>now||mi==null)return {kind:'conflict'};
+      a={date:date,mi:mi};
+    }
+    if(!a)return {kind:entries?'empty':'unloaded'};
+    var dueMi=a.mi+s.mi, dueDate=calendarMonths(a.date,s.mo);
+    if(atBoundary(dueMi))return {kind:'schedule'};
+    if(current!=null&&current<a.mi)return {kind:'mileage'};
+    var dueByDate=now>=dueDate, dueByMiles=current!=null&&current>=dueMi;
+    var soonByDate=Math.round((dueDate-now)/86400000)<=SOON_DAYS;
+    var soonByMiles=current!=null&&dueMi-current<=SOON_MI;
+    return {kind:'estimate',current:current,dueMi:dueMi,dueDate:dueDate,dueByDate:dueByDate,dueByMiles:dueByMiles,
+      state:dueByDate||dueByMiles?'DUE':soonByDate||soonByMiles?'SOON':'OK',axis:dueByMiles||(!dueByDate&&soonByMiles)?'mi':'time'};
+  }
+  function oilTarget(p){
+    return 'By '+nf(p.dueMi)+' mi or '+p.dueDate.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+', whichever comes first.';
+  }
+  function garageOil(vid,currentMi,unavailable){
+    var s=pilotOilRow(vid);
+    if(!s)return null;
+    var t=tok(), entries=t?logCache(t)[vid]:null, p=oilPilotState(vid,s,entries,currentMi);
+    var interval='Oil & filter: '+nf(s.mi)+' mi or '+s.mo+' months';
+    var basis='Normal schedule, whichever comes first. Check your manual for severe use.';
+    if(p.kind==='schedule')return {title:'Check applicable oil schedule',detail:OIL_RANGE_NOTE,label:'View maintenance',action:'maint'};
+    if(!t)return {title:interval,detail:basis,label:'View maintenance',action:'maint'};
+    if(p.kind==='unloaded')return {title:interval,detail:basis+(unavailable?' Service history unavailable.':''),label:'View service log',action:'history'};
+    if(p.kind==='empty')return {title:'No oil change logged',detail:interval+'. '+basis,label:'View service log',action:'history'};
+    if(p.kind==='conflict')return {title:'Check the oil change entries',detail:'The log has conflicting dates or mileage. No personalized estimate yet.',label:'View service log',action:'history'};
+    if(p.kind==='mileage')return {title:'Check current mileage',detail:'Saved mileage is lower than the last oil change entry.',label:'Update mileage',action:'mileage'};
     return {
-      title:afterDate?'Oil & filter: date reached':afterMiles?'Oil & filter: mileage reached':'Next oil & filter change',
-      detail:target+' Based on your log and normal schedule.',
-      label:current==null?'Add current mileage':'View service log',
-      action:current==null?'mileage':'history'
+      title:p.dueByDate?'Oil & filter: date reached':p.dueByMiles?'Oil & filter: mileage reached':'Next oil & filter change',
+      detail:oilTarget(p)+' Based on your log and normal schedule. Check your manual for severe use.',
+      label:p.current==null?'Add current mileage':'View service log',
+      action:p.current==null?'mileage':'history'
     };
   }
   function validMiles(value){
@@ -2443,7 +2480,8 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     return new Date(year,month,day);
   }
 
-  function garageMi(vid){try{var a=JSON.parse(localStorage.getItem('kyr_garage')||'[]');for(var i=0;i<a.length;i++){if(a[i].id===vid)return (a[i].mileage!=null&&a[i].mileage!==''?parseInt(a[i].mileage,10):null);}}catch(e){}return null;}
+  function savedMileage(vid){try{var a=JSON.parse(localStorage.getItem('kyr_garage')||'[]');for(var i=0;i<a.length;i++){if(a[i].id===vid)return a[i].mileage;}}catch(e){}return null;}
+  function garageMi(vid){var n=savedMileage(vid);return n!=null&&n!==''?parseInt(n,10):null;}
   function parseDate(s){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]):null;}
   function addMonths(d,mo){var x=new Date(d.getTime());x.setMonth(x.getMonth()+mo);return x;}
   function today(){var n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate());}
@@ -2452,7 +2490,7 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
 
   function compute(vid){
     var v=veh(vid); if(!v||!v.maint||!v.maint.length) return {cls:'NONE'};
-    var entries=logCache(tok())[vid]||[], gm=garageMi(vid), maxLog=null;
+    var entries=logCache(tok())[vid]||[], gm=garageMi(vid), maxLog=null, oilRow=pilotOilRow(vid);
     entries.forEach(function(e){var n=Number(e.mileage);if(!isNaN(n)&&(maxLog==null||n>maxLog))maxLog=n;});
     var curMi=(gm!=null?gm:maxLog);
     var ivItems=[],monItems=[];
@@ -2461,6 +2499,14 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     var items=[],any=false,worst=null,lead=null;
     ivItems.forEach(function(s){
       var k=keyOfDesc(s.desc); if(!k)return;
+      if(s===oilRow){
+        var p=oilPilotState(vid,s,entries,savedMileage(vid));
+        if(p.kind!=='estimate')return;
+        var oil={desc:s.desc,key:k,state:p.state,axis:p.axis,dueMi:p.current==null?null:p.dueMi,dueDate:p.dueDate};
+        any=true;items.push(oil);
+        if(worst==null||SEV[oil.state]>SEV[worst]){worst=oil.state;lead=oil;}
+        return;
+      }
       var matched=entries.filter(function(e){return keyOfType(e.service_type)===k;}); if(!matched.length)return;
       var aMi=null,aDate=null;
       matched.forEach(function(e){var n=Number(e.mileage);if(!isNaN(n)&&(aMi==null||n>aMi))aMi=n;var d=parseDate(e.date);if(d&&(aDate==null||d>aDate))aDate=d;});
@@ -2513,6 +2559,18 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     itemTagFor:function(vid,s){
       var hasIv=(s.mi&&s.mi>0)||(s.mo&&s.mo>0);
       if(!hasIv)return /oil.?life/i.test(s.desc||'')?'<div class="kyr-mt kyr-mt-mon">Per your in-car oil-life monitor</div>':'<div class="kyr-mt kyr-mt-mon">Condition-based &mdash; follow your in-car monitor</div>';
+      if(s===pilotOilRow(vid)){
+        var t=tok(), p=oilPilotState(vid,s,t?logCache(t)[vid]:null,savedMileage(vid));
+        if(p.kind==='schedule')return '<div class="kyr-mt kyr-mt-hint">Normal-use reference only. '+esc(OIL_RANGE_NOTE)+'</div>';
+        if(p.kind==='conflict')return '<div class="kyr-mt kyr-mt-hint">Check your oil change entries before estimating.</div>';
+        if(p.kind==='mileage')return '<div class="kyr-mt kyr-mt-hint">Check current mileage before estimating.</div>';
+        if(p.kind==='estimate'){
+          var css=p.state==='DUE'?'now':p.state==='SOON'?'soon':'ok';
+          var status=p.state==='DUE'?'Due estimate: ':p.state==='SOON'?'Due soon: ':'';
+          return '<div class="kyr-mt kyr-mt-'+css+'">'+status+esc(oilTarget(p))+'</div><div class="kyr-mt kyr-mt-hint">'+esc(NORMAL_OIL_NOTE)+'</div>';
+        }
+        return '<div class="kyr-mt kyr-mt-hint">'+esc(NORMAL_OIL_NOTE)+'</div>';
+      }
       var d=compute(vid), it=(d.items||[]).filter(function(i){return i.desc===s.desc;})[0];
       if(it){if(it.state==='DUE')return '<div class="kyr-mt kyr-mt-now">DUE &middot; '+leadStr(it)+'</div>';if(it.state==='SOON')return '<div class="kyr-mt kyr-mt-soon">Due soon &middot; '+leadStr(it)+'</div>';return '<div class="kyr-mt kyr-mt-ok">Next '+leadStr(it)+'</div>';}
       if(!authed())return '<div class="kyr-mt kyr-mt-hint">Sign in and log this service to track it</div>';
@@ -2522,6 +2580,14 @@ if(document.readyState!=='loading')show();else document.addEventListener('DOMCon
     nextDueLine:function(vid,entry){
       var v=veh(vid); if(!v||!v.maint)return '';
       var k=keyOfType(entry.service_type); if(!k)return 'No verified interval for this service type.';
+      var oilRow=k==='oil'?pilotOilRow(vid):null;
+      if(oilRow){
+        var t=tok(), p=oilPilotState(vid,oilRow,t?logCache(t)[vid]:null,savedMileage(Number(vid)),entry);
+        if(p.kind==='schedule')return esc(OIL_RANGE_NOTE);
+        if(p.kind==='conflict')return 'Check your oil change entries before estimating.';
+        if(p.kind==='mileage')return 'Check current mileage before estimating.';
+        return 'Estimate from this entry. '+esc(oilTarget(p))+' '+esc(NORMAL_OIL_NOTE);
+      }
       var s=null; v.maint.forEach(function(x){if(!s&&((x.mi&&x.mi>0)||(x.mo&&x.mo>0))&&keyOfDesc(x.desc)===k)s=x;});
       if(!s)return 'No fixed interval &mdash; follow your in-car maintenance monitor.';
       var em=Number(entry.mileage),d=parseDate(entry.date),parts=[];
