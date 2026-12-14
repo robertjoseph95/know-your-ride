@@ -42,6 +42,10 @@ body{background:var(--bg)}
 .g-search input{width:100%;background:var(--panel);border:1px solid var(--border);color:var(--text);padding:10px 12px 10px 38px;border-radius:10px;font-family:'JetBrains Mono',monospace;font-size:12px;outline:none;transition:border .2s}
 .g-search input:focus{border-color:var(--accent)}
 .g-search input::placeholder{color:var(--faint)}
+.kyr-search-startup{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;color:var(--dim);font:600 13px/1.5 'Manrope',sans-serif}
+.kyr-search-startup.on{margin:-9px 0 12px}
+.kyr-search-retry{min-height:44px;padding:5px 10px;border:1px solid var(--accent);border-radius:8px;color:var(--accent);background:var(--panel);font:700 13px 'Manrope',sans-serif;cursor:pointer}
+.kyr-search-retry:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .g-sel{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:10px;font-family:'JetBrains Mono',monospace;font-size:11px;outline:none;cursor:pointer}
 .g-sel:focus{border-color:var(--accent)}
 .g-count{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--faint);letter-spacing:.1em;white-space:nowrap;padding:0 4px}
@@ -652,7 +656,7 @@ body{background:var(--bg)}
     <div class="kyr-hs-inner">
       <div class="kyr-hs-title">Find Your Vehicle</div>
       <div class="kyr-hs-row">
-        <select id="kyr-hs-make" class="kyr-hs-sel" aria-label="Make" onchange="kyrHsMakeChange()"><option value="">Make</option></select>
+        <select id="kyr-hs-make" class="kyr-hs-sel" aria-label="Make" disabled onchange="kyrHsMakeChange()"><option value="">Make</option></select>
         <select id="kyr-hs-model" class="kyr-hs-sel" aria-label="Model" onchange="kyrHsModelChange()" disabled><option value="">Model</option></select>
         <select id="kyr-hs-year" class="kyr-hs-sel" aria-label="Year" onchange="kyrHsValidate()" disabled><option value="">Year</option></select>
         <button id="kyr-hs-btn" class="kyr-hs-btn" onclick="kyrHsSubmit()" disabled>View Specs &rarr;</button>
@@ -671,18 +675,65 @@ body{background:var(--bg)}
 <div class="g-controls">
     <div class="g-search">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input type="text" id="g-search" aria-label="Search vehicles by year, make, or model" placeholder="Type your car &mdash; e.g. 2020 Toyota Camry" autocomplete="off" oninput="gSearchInput()" onblur="setTimeout(function(){var s=document.getElementById('g-suggest');if(s)s.classList.remove('open');},200)">
+      <input type="text" id="g-search" aria-label="Search vehicles by year, make, or model" placeholder="Type your car &mdash; e.g. 2020 Toyota Camry" autocomplete="off" aria-describedby="kyr-search-status" onblur="setTimeout(function(){var s=document.getElementById('g-suggest');if(s)s.classList.remove('open');},200)">
       <div id="g-suggest" class="g-suggest"></div>
     </div>
-    <select class="g-sel" id="sel-make" aria-label="Filter by make" onchange="renderGarage()"><option value="">All Makes</option></select>
-    <select class="g-sel" id="sel-year" aria-label="Filter by year" onchange="renderGarage()"><option value="">All Years</option></select>
-    <select class="g-sel" id="sel-sort" aria-label="Sort vehicles" onchange="renderGarage()">
+    <select class="g-sel" id="sel-make" aria-label="Filter by make" disabled onchange="renderGarage()"><option value="">All Makes</option></select>
+    <select class="g-sel" id="sel-year" aria-label="Filter by year" disabled onchange="renderGarage()"><option value="">All Years</option></select>
+    <select class="g-sel" id="sel-sort" aria-label="Sort vehicles" disabled onchange="renderGarage()">
       <option value="make">Sort: Make</option>
       <option value="year-new">Sort: Newest</option>
       <option value="year-old">Sort: Oldest</option>
     </select>
     <div class="g-count" id="g-count">- VEHICLES</div>
   </div>
+  <div class="kyr-search-startup" id="kyr-search-startup">
+    <span id="kyr-search-status" role="status"></span>
+    <button type="button" class="kyr-search-retry" id="kyr-search-retry" hidden>Retry loading</button>
+  </div>
+  <script>/*WRENCH_SEARCH_STARTUP*/
+  // Wire the visible search field before the blocking catalog. Its current
+  // value is the only queued query; edits and clearing work while loading.
+  window.kyrVehicleSearch=(function(){
+    var field=document.getElementById('g-search'), row=document.getElementById('kyr-search-startup');
+    var status=document.getElementById('kyr-search-status'), retry=document.getElementById('kyr-search-retry');
+    var mode='loading', retryKey='kyr_vehicle_search_retry';
+    function announce(text,failed){
+      if(status.textContent!==text)status.textContent=text;
+      row.classList.toggle('on',!!text);
+      retry.hidden=!failed;
+    }
+    var timer=setTimeout(function(){
+      if(mode==='loading')announce('Loading vehicle catalog...',false);
+    },450);
+    // Keep the query in this tab for an explicit retry only; never send it in a URL.
+    try{
+      var draft=sessionStorage.getItem(retryKey);
+      sessionStorage.removeItem(retryKey);
+      if(draft&&!field.value)field.value=draft;
+    }catch(e){}
+    field.addEventListener('input',function(){
+      if(mode==='ready')gSearchInput();
+      else if(mode==='loading')announce('Loading vehicle catalog...',false);
+    });
+    retry.addEventListener('click',function(){
+      if(mode!=='failed')return;
+      try{sessionStorage.setItem(retryKey,field.value.slice(0,160));}catch(e){}
+      window.location.reload();
+    });
+    return {finish:function(available){
+      if(mode!=='loading')return false;
+      clearTimeout(timer);
+      mode=available?'ready':'failed';
+      announce(available?'':'Vehicle catalog did not load. Retry when you are connected.',!available);
+      if(!available)return false;
+      ['kyr-hs-make','sel-make','sel-year','sel-sort'].forEach(function(id){document.getElementById(id).disabled=false;});
+      if(!field.value.trim())return false;
+      gSearchInput(document.activeElement===field);
+      return true;
+    }};
+  })();
+  </script>
   <div id="kyr-sample" style="max-width:880px;margin:0 0 16px;background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:13px 16px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:11px"><div style="font-weight:700;font-size:15px;color:var(--text)">2020 Nissan Sentra</div><div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);background:var(--p2,#1c1c1c);border:1px solid var(--border);padding:3px 9px;border-radius:100px">Verified</div></div><div style="display:flex;gap:12px;margin-bottom:13px"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:700;color:var(--text)">&#128738; 0W-20</div><div style="font-size:11px;color:var(--faint);margin-top:2px">Oil Viscosity</div></div><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:700;color:var(--text)">&#128167; 4.4 qt</div><div style="font-size:11px;color:var(--faint);margin-top:2px">Oil Capacity</div></div><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:700;color:var(--text)">4 Model-Year Recall Campaigns</div><div style="font-size:11px;color:var(--faint);margin-top:2px"><a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener" style="color:var(--accent)">Check VIN at NHTSA.gov &rarr;</a></div></div></div><button onclick="openModal(467)" style="width:100%;background:var(--accent);color:#000;border:none;border-radius:8px;padding:11px;font-weight:700;font-size:13px;cursor:pointer">See available specs &#8594;</button></div>
   <div class="vgrid" id="vgrid"></div>
 </div>
@@ -801,7 +852,8 @@ const __D__={"v":[{"id":-139850,"year":1985,"make":"Acura","model":"Integra","en
 </script>
 <script>
 
-const DB=__D__;
+const KYR_CATALOG_AVAILABLE=typeof __D__!=='undefined'&&!!__D__&&Array.isArray(__D__.v)&&__D__.v.length>0&&!!__D__.dtc;
+const DB=KYR_CATALOG_AVAILABLE?__D__:{v:[],dtc:{},fixes:{}};
 const VEH={};
 DB.v.forEach(v=>VEH[v.id]=v);
 const MAKES=[...new Set(DB.v.map(v=>v.make))].sort();
@@ -1204,7 +1256,7 @@ document.addEventListener('DOMContentLoaded',kyrInitPaywall);
 function gTokens(){return (document.getElementById('g-search').value||'').toLowerCase().trim().split(/\s+/).filter(Boolean);}
 function gMatch(v,tokens){var h=(v.year+' '+v.make+' '+v.model+' '+(v.engine||'')+' '+(v.trim||'')).toLowerCase();return tokens.every(function(t){return h.indexOf(t)>=0;});}
 function gFilterDropdowns(tokens){var base=tokens.length?DB.v.filter(function(v){return gMatch(v,tokens);}):DB.v;var ms=document.getElementById('sel-make'),ys=document.getElementById('sel-year');var curM=ms.value,curY=ys.value;var makes=Array.from(new Set(base.map(function(v){return v.make;}))).sort();var years=Array.from(new Set(base.map(function(v){return String(v.year);}))).sort(function(a,b){return b-a;});ms.innerHTML='<option value="">All Makes</option>'+makes.map(function(m){return '<option'+(m===curM?' selected':'')+'>'+m+'</option>';}).join('');ys.innerHTML='<option value="">All Years</option>'+years.map(function(y){return '<option'+(y===curY?' selected':'')+'>'+y+'</option>';}).join('');}
-function gSearchInput(){var tokens=gTokens();var sug=document.getElementById('g-suggest');if(tokens.length){var matches=DB.v.filter(function(v){return gMatch(v,tokens);});if(matches.length){sug.innerHTML=matches.slice(0,8).map(function(v){return '<div class="g-sg-item" onmousedown="gPick('+v.id+')">'+v.year+' '+v.make+' '+v.model+(v.engine?' <span class="g-sg-sub">'+v.engine+'</span>':'')+'</div>';}).join('')+(matches.length>8?'<div class="g-sg-none">+'+(matches.length-8)+' more - keep typing to narrow</div>':'');sug.classList.add('open');}else{sug.innerHTML='<div class="g-sg-none">No match &mdash; try fewer words</div>';sug.classList.add('open');}}else{sug.classList.remove('open');sug.innerHTML='';}gFilterDropdowns(tokens);renderGarage();}
+function gSearchInput(showSuggestions){var tokens=gTokens();var sug=document.getElementById('g-suggest');if(tokens.length&&showSuggestions!==false){var matches=DB.v.filter(function(v){return gMatch(v,tokens);});if(matches.length){sug.innerHTML=matches.slice(0,8).map(function(v){return '<div class="g-sg-item" onmousedown="gPick('+v.id+')">'+v.year+' '+v.make+' '+v.model+(v.engine?' <span class="g-sg-sub">'+v.engine+'</span>':'')+'</div>';}).join('')+(matches.length>8?'<div class="g-sg-none">+'+(matches.length-8)+' more - keep typing to narrow</div>':'');sug.classList.add('open');}else{sug.innerHTML='<div class="g-sg-none">No match &mdash; try fewer words</div>';sug.classList.add('open');}}else{sug.classList.remove('open');sug.innerHTML='';}gFilterDropdowns(tokens);renderGarage();}
 function gPick(id){var v=VEH[id];var inp=document.getElementById('g-search');if(v)inp.value=v.year+' '+v.make+' '+v.model;var s=document.getElementById('g-suggest');if(s)s.classList.remove('open');openModal(id);}
 
 /*WRENCH_BACK*/
@@ -1689,7 +1741,9 @@ function clToast(msg){var t=document.getElementById('cl-toast');
 }
 
 document.addEventListener('DOMContentLoaded',function(){
-  buildSelects();renderGarage();kyrHsInit();kyrHsDefaultPlacard();
+  if(!KYR_CATALOG_AVAILABLE){kyrVehicleSearch.finish(false);return;}
+  buildSelects();kyrHsInit();kyrHsDefaultPlacard();
+  if(!kyrVehicleSearch.finish(true))renderGarage();
   document.addEventListener('keydown',function(e){if(e.key==='Escape'){var o=document.getElementById('overlay');if(o&&o.classList.contains('open')){closeModal();}return;}if(e.key==='Enter'||e.key===' '){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('role')==='button'&&t.hasAttribute('tabindex')){e.preventDefault();t.click();}}});
   document.getElementById('overlay').addEventListener('click',function(e){if(e.target===document.getElementById('overlay'))closeModal();});
   document.getElementById('cl-input').addEventListener('input',lookupCode);
