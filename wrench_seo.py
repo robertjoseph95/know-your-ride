@@ -28,6 +28,8 @@ BASE = "https://knowyourride.net"
 DTC_LIMIT = 500
 # common, widely-searched codes surfaced on every vehicle page (forced into the DTC set)
 COMMON_CODES = ["P0300", "P0420", "P0171", "P0128", "P0442", "P0455", "P0700", "P0301", "U0100"]
+# Small rollout: keep the general lookup link on other code pages.
+DTC_DIRECT_LOOKUP_CODES = frozenset({"P0300", "P0420"})
 
 # Meta-description lead-displacement corrections for models whose DB row aggregates
 # multiple engines (so engine_options[0] can be the wrong variant). Keep this tight.
@@ -132,6 +134,12 @@ def write_page(path, body_html):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(body_html)
+
+
+def dtc_lookup_cta(code):
+    if code in DTC_DIRECT_LOOKUP_CODES:
+        return f'<a class="cta" href="/?code={code}">Look up {code} in WRENCH &rarr;</a>'
+    return f'<a class="cta" href="{BASE}/">Look up any OBD-II code in the app &rarr;</a>'
 
 
 def page(title, desc, canonical, inner, jsonld=None, noindex=False):
@@ -766,7 +774,7 @@ def main():
             causes = []
         if causes:
             inner.append("<h2>Possible Causes</h2><ul>" + "".join(f"<li>{esc(clean(x))}</li>" for x in causes) + "</ul>")
-        inner.append(f"<a class=\"cta\" href=\"https://knowyourride.net/\">Look up any OBD-II code in the app &rarr;</a>")
+        inner.append(dtc_lookup_cta(c))
         inner.append("<p class=\"muted\">Free OBD-II diagnostic trouble code reference from Know Your Ride.</p>")
         write_page(os.path.join(OUT, "dtc", c.lower(), "index.html"),
                    page(title, desc, canonical, "\n".join(inner)))

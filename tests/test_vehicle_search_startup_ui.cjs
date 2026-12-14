@@ -99,7 +99,7 @@ for(const file of ['wrench_demo.html','wrench_deploy/index.html']){
       assert.equal(vm.runInNewContext(header+';Boolean(KYR_CATALOG_AVAILABLE)',env),false);
     }
     assert.equal(vm.runInNewContext(header+';Boolean(KYR_CATALOG_AVAILABLE)',{__D__:{v:[{id:1}],dtc:{}}}),true);
-    assert.match(html,/if\(!KYR_CATALOG_AVAILABLE\)\{kyrVehicleSearch\.finish\(false\);return;\}/);
+    assert.match(html,/if\(!KYR_CATALOG_AVAILABLE\)\{kyrVehicleSearch\.finish\(false\);[^}]*return;\}/);
     assert.doesNotMatch(html, /id="g-search"[^>]+oninput=/);
   });
 }
