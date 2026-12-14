@@ -118,5 +118,46 @@ class TestPlanCopies(unittest.TestCase):
         self.assertEqual(self.fc.discover(self.cur), [])
 
 
+
+class TestVerifierNoRepeats(unittest.TestCase):
+    """S1.17: no vehicle ships two mpg entries equal in every shipped key (the page would show identical cards)."""
+
+    def setUp(self):
+        import types
+        import _verify_shipped
+        self.vs = _verify_shipped
+        self.ns = types.SimpleNamespace
+
+    def check(self, *vehicles):
+        return self.vs.s1_17_mpg_no_repeats(self.ns(D={"v": [{"id": i, "mpg": m} for i, m in vehicles]}))
+
+    A = {"city": 18, "hwy": 23, "comb": 20, "cost": 2850, "eng": "3.4", "lbl": "Tundra 2WD"}
+
+    def test_distinct_entries_pass(self):
+        self.assertEqual(self.check((1, [self.A, dict(self.A, lbl="Tundra 2WD TRD Perf")])), [])
+
+    def test_identical_entries_fail_naming_the_vehicle(self):
+        out = self.check((1, [self.A]), (7, [self.A, dict(self.A, city=17), dict(self.A)]))
+        self.assertEqual(len(out), 1)
+        self.assertIn("vehicle 7", out[0])
+
+    def test_entries_differing_in_one_key_pass(self):
+        self.assertEqual(self.check((1, [self.A, dict(self.A, cost=3000)])), [])
+        self.assertEqual(self.check((1, [self.A, {k: v for k, v in self.A.items() if k != "cost"}])), [])
+
+    def test_key_order_does_not_hide_a_repeat(self):
+        flipped = dict(reversed(list(self.A.items())))
+        self.assertEqual(len(self.check((1, [self.A, flipped]))), 1)
+
+    def test_the_same_entry_on_two_vehicles_passes(self):
+        self.assertEqual(self.check((1, [self.A]), (2, [self.A])), [])
+
+    def test_vehicles_without_fuel_economy_pass(self):
+        self.assertEqual(self.vs.s1_17_mpg_no_repeats(self.ns(D={"v": [{"id": 1}, {"id": 2, "mpg": None}, {"id": 3, "mpg": []}]})), [])
+
+    def test_registered_as_a_ci_failing_check(self):
+        self.assertIn(("S1.17-mpg-no-repeats", "FAIL", "CI", self.vs.s1_17_mpg_no_repeats), self.vs.CHECKS)
+
+
 if __name__ == "__main__":
     unittest.main()

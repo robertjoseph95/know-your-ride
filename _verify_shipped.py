@@ -283,6 +283,22 @@ def s1_13_mpg_entry_shape(a):
                 return out
     return out
 
+def s1_17_mpg_no_repeats(a):
+    # One card per distinct line: two entries equal in every shipped key show as identical cards.
+    # (2026-12-13: 603 such copies from the May 2026 pulls removed by _repair_fuel_economy_copies.py.)
+    out = []
+    for v in a.D["v"]:
+        seen = {}
+        for i, m in enumerate(v.get("mpg") or []):
+            key = json.dumps(m, sort_keys=True)
+            if key in seen:
+                out.append("vehicle %s ships mpg[%d] identical to mpg[%d]" % (v.get("id"), i, seen[key]))
+                break
+            seen[key] = i
+        if len(out) >= 5:
+            return out
+    return out
+
 def s1_5_hash_and_reference(a):
     out = []
     if len(a.blob_paths) != 1:
@@ -1841,6 +1857,7 @@ CHECKS = [
     ("S1.11-diff-shape",         "FAIL", "CI", s1_11_diff_shape),
     ("S1.12-no-process-jargon",  "FAIL", "CI", s1_12_no_process_jargon),
     ("S1.13-mpg-entry-shape",    "FAIL", "CI", s1_13_mpg_entry_shape),
+    ("S1.17-mpg-no-repeats",     "FAIL", "CI", s1_17_mpg_no_repeats),
     ("S1.5-hash-and-reference",  "FAIL", "CI", s1_5_hash_and_reference),
     ("S1.6-size-budget",         "WARN", "CI", s1_6_size_budget),
     ("S2.1-noindex",             "FAIL", "CI", s2_1_noindex),

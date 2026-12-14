@@ -88,6 +88,11 @@ Invariant tags: **[CI]** = checkable from tracked files alone (runs in GitHub Ac
      EPA record ids behind a label (`fuel_economy.epa_ids`) are provenance and never ship.
      *(2026-11-20: version labels — EPA model name plus fuel and turbo / supercharger tags — so
      cards that share engine size, transmission and drive can be told apart.)*
+  6f. [CI][FAIL] **No repeated fuel-economy lines (S1.17):** no vehicle ships two `mpg` entries
+     equal in every shipped key; the page would show them as identical cards. A row holds one
+     line per distinct figures, and that line's label names every EPA record behind it.
+     *(2026-12-13: 603 identical copies on 251 rows, left by the May 2026 pulls, removed by
+     `_repair_fuel_economy_copies.py`.)*
   7. [DB][FAIL] Verified-value equivalence: rebuilding the data JSON from the canonical DB
      reproduces the committed blob (requires a `--check` mode on the rebuild; see design).
   8. [DB][FAIL] `_assert_gate_sources` over the live DB: no blacklisted source computes `ver=1`.
