@@ -35,7 +35,9 @@ Invariant tags: **[CI]** = checkable from tracked files alone (runs in GitHub Ac
   pinned file); a line whose EPA records carry two different costs ships none. A row ships no two
   identical lines: the copies the May 2026 pulls left (one line per EPA record with the same
   figures) were removed by `_repair_fuel_economy_copies.py` (2026-12-13); the kept line lists every
-  EPA record behind it.
+  EPA record behind it. Vehicles that held no line took the lines the same rules give any row
+  (`_repair_fuel_economy_empty_rows.py`, 2026-12-13), except two held kinds (EPA's shared cargo-van /
+  Grand Caravan name, long-wheelbase names); a vehicle EPA lists under no related name ships none.
 - **Current guards:** build-time `_assert_gate_sources` + `_strip_unverified`/`enforce_ver0`
   + 3 `PAYLOAD GUARD` aborts; commit-time `_deploy_check.py` content scan + index↔blob
   desync check.
