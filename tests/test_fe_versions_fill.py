@@ -55,12 +55,16 @@ EPA = {
                      V(32, 2020, "Audi", "A4 allroad quattro", 24, 30, 26, 2.0, *AWD8, cost=2050)],
     (2026, "toyota"): [V(21, 2026, "Toyota", "RAV4 AWD", 27, 34, 30, 2.5, *FWD, cost=1700),
                        V(22, 2026, "Toyota", "RAV4 Hybrid AWD", 43, 38, 41, 2.5, *FWD, atv="Hybrid", cost=1200)],
+    (1994, "land rover"): [V(111, 1994, "Land Rover", "Range Rover", 12, 16, 14, 3.9, *AWD8, cost=2600),
+                           V(112, 1994, "Land Rover", "Range Rover County LWB", 12, 15, 13, 4.2, *AWD8, cost=2700)],
+    (1993, "dodge"): [V(121, 1993, "Dodge", "Caravan/Grand Caravan 2WD", 18, 24, 20, 3.0, *FWD, cost=1300),
+                      V(122, 1993, "Dodge", "Caravan C/V/Grand Caravan 4WD", 16, 22, 18, 3.3, *AWD8, cost=1400)],
 }
 PLATES = {"Toyota": {"Camry", "RAV4"}, "BMW": {"X3"}, "Ford": {"Escape", "F-150"}, "Honda": {"CR-V"}, "Hyundai": {"Kona"},
-          "GMC": {"Yukon"}, "Audi": {"A4"}}
+          "GMC": {"Yukon"}, "Audi": {"A4"}, "Land Rover": {"Range Rover"}, "Dodge": {"Caravan"}}
 VEHICLES = [(1, 2020, "Toyota", "Camry"), (2, 2024, "BMW", "X3"), (3, 2021, "Ford", "Escape"), (4, 2023, "Ford", "F-150"),
             (5, 2025, "Honda", "CR-V"), (6, 2020, "Hyundai", "Kona"), (7, 2020, "GMC", "Yukon"), (8, 2020, "Audi", "A4"),
-            (9, 2026, "Toyota", "RAV4")]
+            (9, 2026, "Toyota", "RAV4"), (10, 1994, "Land Rover", "Range Rover"), (11, 1993, "Dodge", "Caravan")]
 # (fe id, vehicle id, city, hwy, comb, cost, engine, trans, drive)
 LINES = [(101, 1, 28, 39, 32, 2000, "2.5", *FWD),            # Camry, older cost: refreshed when the row gains lines
          (102, 1, 51, 53, 52, 1250, "2.5", *FWD),            # Camry Hybrid LE already stored
@@ -72,7 +76,9 @@ LINES = [(101, 1, 28, 39, 32, 2000, "2.5", *FWD),            # Camry, older cost
          (701, 7, 16, 22, 18, 3100, "5.3", *AWD8),
          (801, 8, 24, 31, 27, 2000, "2.0", *AWD8),
          (901, 9, 27, 34, 30, 1700, "2.5", *FWD),
-         (902, 9, 40, 37, 39, 1300, "2.5", *FWD)]           # a RAV4 Hybrid line EPA has since revised (item e)
+         (902, 9, 40, 37, 39, 1300, "2.5", *FWD),           # a RAV4 Hybrid line EPA has since revised (item e)
+         (1001, 10, 12, 16, 14, 2600, "3.9", *AWD8),
+         (1101, 11, 18, 24, 20, 1300, "3.0", *FWD)]
 
 
 def fleet():
@@ -116,6 +122,12 @@ class TestDiscoverVersions(unittest.TestCase):
         for vid in (4, 5, 6):
             self.assertNotIn(vid, self.by_id)
         self.assertEqual(sorted(self.left_out), [(4, 62, "electric or fuel cell"), (5, 72, "hydrogen fuel")])
+
+    def test_long_wheelbase_and_cargo_van_stay_out(self):
+        # Range Rover County LWB is a longer body; EPA's C/V shared Caravan name is the cargo van (2026-12-13).
+        self.assertNotIn(10, self.by_id)
+        self.assertNotIn(11, self.by_id)
+        self.assertEqual(self.rf.excluded(EPA[(1994, "land rover")][1], "longer or different body"), "longer body")
 
     def test_revised_twin_left_for_item_e(self):
         self.assertNotIn(9, self.by_id)

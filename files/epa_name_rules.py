@@ -37,6 +37,12 @@ ANOTHER = {("Nissan", "Rogue"): {"sport", "select"}, ("Nissan", "Pathfinder"): {
            ("Cadillac", "Escalade"): {"ext"}}
 SPECIAL = set("police usps hearse limo incomplete".split())
 BODY = set("l xl max ext ewb extended unlimited allroad maxx lwb xc sportwagen alltrack".split())
+# The BODY words that make a LONGER body - ruled out on 2026-11-15, unlike a body style (allroad, unlimited, ...);
+# lwb (long wheelbase) added 2026-12-13. Used by the fills (parts 10 and 14) to leave such records out.
+LONGER = set("l xl max ext ewb extended lwb".split())
+# EPA's "C/V" is a cargo van (Caravan C/V/Grand Caravan, Ram C/V): a special-purpose version (2026-12-13). Read on the
+# whole name, because words() splits "C/V" into "c" and "v", and "v" alone is a performance word (Cadillac V).
+CARGO_VAN = re.compile(r"(?:^|[\s/])C/V(?:[\s/]|$)")
 TRIM_NOT_BODY = {("Ford", "F-150"): {"xl"}}       # body words that name a trim on that nameplate (2026-11-20)
 PERF = set("m v srt srt-8 srt-4 trackhawk type-s si nismo raptor trx rho z06 zr1 zr1x gli trofeo svr viggen ts 707 727 speed gt2 gt3 cs csl".split())
 RULED_IN = {("Ford", "Mustang"): {"dark", "gtd"}, ("Fiat", "500"): {"abarth"}, ("MINI", "Countryman"): {"s", "jcw", "john"}}
@@ -189,6 +195,9 @@ def name_classes(yr, mk, md, recs, plates):
                     owner = other
             if not owner and all(w.lower().strip("()") in SKIP for w in words(extra)):
                 out[n] = "own"
+                continue
+            if not owner and CARGO_VAN.search(n):
+                out[n] = "special-purpose version"
                 continue
         b = bucket(mk, md, "shorter" if kind == "shorter" else ("sibling:" + owner if owner else "longer"), extra, {x["atv"] for x in by_name[n]}, only_fuel)
         out[n] = "own" if b.startswith("own") else b

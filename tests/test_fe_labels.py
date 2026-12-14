@@ -59,6 +59,16 @@ class TestNameRules(unittest.TestCase):
         names = [("Envoy 2WD", ""), ("Envoy XL 2WD", "")]
         self.assertEqual(_classes("GMC", "Envoy", names, {"GMC": {"Envoy"}})["Envoy XL 2WD"], "longer or different body")
 
+    def test_cargo_van_shared_name_is_special_purpose(self):
+        # EPA's "C/V" = cargo van; split on "/", its "v" used to read as a performance word (2026-12-13).
+        names = [("Caravan/Grand Caravan 2WD", ""), ("Caravan C/V/Grand Caravan 2WD", "")]
+        self.assertEqual(_classes("Dodge", "Caravan", names, {"Dodge": {"Caravan"}}),
+                         {"Caravan/Grand Caravan 2WD": "own", "Caravan C/V/Grand Caravan 2WD": "special-purpose version"})
+
+    def test_v_alone_is_still_a_performance_word(self):
+        names = [("CTS", ""), ("CTS V", "")]
+        self.assertEqual(_classes("Cadillac", "CTS", names, {"Cadillac": {"CTS"}})["CTS V"], "performance version")
+
     @unittest.skipUnless(os.path.exists(DB) and EPA_ZIP and os.path.exists(EPA_ZIP) and os.path.exists(COMPARE),
                          "needs wrench_vehicles.db, KYR_EPA_ZIP and _compare_fuel_economy_epa.py (local only)")
     def test_rules_equal_comparison_script(self):
@@ -89,15 +99,19 @@ class TestNameRules(unittest.TestCase):
             want = g["name_classes"](vid, yr, mk, md, rr)
             got = epa_name_rules.name_classes(yr, mk, md, rr, plates)
             if got != want:
-                # The one deliberate difference (ruling (c), 2026-11-20): on the F-150, XL / XLT is a trim, not a longer body.
+                # The deliberate differences: on the F-150, XL / XLT is a trim, not a longer body (ruling (c), 2026-11-20);
+                # EPA's "C/V" (cargo van) shared Caravan name is a special-purpose version, not a performance one (2026-12-13).
                 diff = {n: (want[0].get(n), got[0].get(n)) for n in set(want[0]) | set(got[0]) if want[0].get(n) != got[0].get(n)}
-                self.assertEqual(((mk, md), set(diff), set(diff.values()), got[1]),
-                                 (("Ford", "F-150"), {"F150 Pickup 4WD XL/XLT"}, {("longer or different body", "own")}, want[1]),
-                                 "%d %s %s %s" % (vid, yr, mk, md))
+                allowed = {("Ford", "F-150"): ({"F150 Pickup 4WD XL/XLT"}, {("longer or different body", "own")}),
+                           ("Dodge", "Caravan"): ({"Caravan C/V/Grand Caravan 2WD", "Caravan C/V/Grand Caravan 4WD"},
+                                                  {("performance version", "special-purpose version")})}
+                names, change = allowed.get((mk, md), (set(), set()))
+                self.assertTrue(diff and set(diff) <= names and set(diff.values()) == change and got[1] == want[1],
+                                "%d %s %s %s: %r" % (vid, yr, mk, md, diff))
                 deliberate += 1
             checked += 1
         self.assertGreater(checked, 3000)
-        self.assertEqual(deliberate, 3)
+        self.assertEqual(deliberate, 3 + 4)        # three F-150 years, four Caravan years (1992-1995)
 
 
 def R(i, n, atv="", t="", s=""):

@@ -6,9 +6,9 @@ Rule (Robert, 2026-12-13, "Accept the rule" to the recon `_fe_empty_rows_recon_2
         city / highway / combined / engine size / transmission / drive, from the first record in EPA's file that
         holds them.
   OUT   electric and fuel-cell records, chassis cabs, incomplete records (no drive type, for instance), another
-        vehicle's records, special-purpose versions and the kinds already ruled out, plus two held kinds that today's
-        code would take: EPA's shared `Caravan C/V/Grand Caravan` name (cargo van and the longer Grand Caravan) and
-        long-wheelbase (`LWB`) names.
+        vehicle's records, special-purpose versions and the kinds already ruled out - among them EPA's shared
+        `Caravan C/V/Grand Caravan` name (a cargo van: special-purpose) and long-wheelbase (`LWB`) names (a longer
+        body). The fill first held those two kinds here; since 2026-12-13 the shared rule (epa_name_rules) settles them.
   COST  as item (d) (part 12): the one yearly cost of the EPA records behind the line; none when they differ.
   LABELS in the same transaction, _label_fuel_economy.py labels the new lines and sets the plain flags (plain lines
         ship first, so a new search card shows the plain car).
@@ -26,7 +26,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import shutil
 import sqlite3
 import sys
@@ -47,24 +46,12 @@ BARE_FROZEN = V9.BARE_FROZEN
 PlanError = V9.PlanError
 say = V9.say
 
-HOLD = [   # (EPA name as a full regular-expression match, group): kinds already ruled out that today's code would take
-    (r"Caravan C/V/Grand Caravan.*", "cargo van / Grand Caravan shared name"),
-    (r".*\bLWB\b.*", "long-wheelbase body"),
-]
-
 # Pinned from the dry run's --print-ops after reading its report; the dry run requires equality.
 OPS_SHA256 = '7a945188659616e1348fea0f97c908cb22938895150ca86518f0063b9ef4f137'
-EXPECT = (1398, 5730)    # (rows, lines added); the recon's 5,715 missed 15 own-name lines that share a held record's figures
+EXPECT = (1398, 5730)    # (rows, lines added); the recon's 5,715 missed 15 own-name lines that share a cargo-van record's figures
 
 
 # ---------------------------------------------------------------- the rule
-def hold_group(r):
-    for rx, grp in HOLD:
-        if re.fullmatch(rx, r["name"]):
-            return grp
-    return None
-
-
 def _taken(make, model, r, c):
     """A record today's rules put on a row (part 9's own names, part 10's versions)."""
     if c == "own":
@@ -73,36 +60,34 @@ def _taken(make, model, r, c):
 
 
 def row_records(year, make, model, recs, plates):
-    """(records to add, in EPA's file order, one per distinct figures; held records) for one empty row."""
+    """(records to add, in EPA's file order, one per distinct figures; name classes) for one empty row.
+
+    Records the rule does not take are set aside BEFORE the one-line-per-figures step, so a left-out record never
+    claims figures that an own-name record shares."""
     cls = epa_name_rules.name_classes(year, make, model, recs, plates)[0] if recs else {}
-    adds, held, seen = [], [], set()
+    adds, seen = [], set()
     for r in recs:
         if not _taken(make, model, r, cls.get(r["name"], "unrelated")):
-            continue
-        grp = hold_group(r)
-        if grp:
-            held.append((r, grp))
             continue
         k = V9.key_rec(r)
         if k in seen:
             continue
         seen.add(k)
         adds.append(r)
-    return adds, held, cls
+    return adds, cls
 
 
 def discover(cur, by_ym, plates):
-    """The operations the rule gives for the whole fleet, and the held records [(vehicle id, EPA id, group)]."""
+    """The operations the rule gives for the whole fleet (rows with no line only)."""
     has = {r[0] for r in cur.execute("SELECT DISTINCT vehicle_id FROM fuel_economy")}
-    ops, held = [], []
+    ops = []
     for vid, year, make, model in cur.execute("SELECT id, year, make, model FROM vehicles ORDER BY id").fetchall():
         if vid in has:
             continue
-        adds, hd, _cls = row_records(year, make, model, by_ym.get((year, make.lower()), []), plates)
-        held += [(vid, r["id"], grp) for r, grp in hd]
+        adds, _cls = row_records(year, make, model, by_ym.get((year, make.lower()), []), plates)
         if adds:
             ops.append({"id": vid, "year": year, "make": make, "model": model, "add": sorted(r["id"] for r in adds)})
-    return ops, held
+    return ops
 
 
 def totals(ops):
@@ -128,7 +113,7 @@ def kind(r, c):
 
 def plan_ops(cur, by_ym, plates, ops):
     """Each operation in part 9's plan shape (inserts only); refuses operations that are not exactly the rule today."""
-    want, _held = discover(cur, by_ym, plates)
+    want = discover(cur, by_ym, plates)
     if ops != want:
         a, b = {o["id"]: o for o in ops}, {o["id"]: o for o in want}
         diff = sorted(i for i in set(a) | set(b) if a.get(i) != b.get(i))
@@ -143,7 +128,7 @@ def plan_ops(cur, by_ym, plates, ops):
         if current:
             raise PlanError("target %d holds %d fuel-economy line(s)" % (vid, len(current)))
         recs = by_ym.get((year, make.lower()), [])
-        adds, _hd, cls = row_records(year, make, model, recs, plates)
+        adds, cls = row_records(year, make, model, recs, plates)
         adds = sorted(adds, key=lambda x: x["id"])
         if [r["id"] for r in adds] != op["add"]:
             raise PlanError("target %d: records %s, the operation names %s" % (vid, [r["id"] for r in adds], op["add"]))
@@ -160,7 +145,7 @@ def plan_ops(cur, by_ym, plates, ops):
 
 
 # ---------------------------------------------------------------- report
-def write_report(path, ops, plan, held, rh, verified, sha, n0, empty0, label_of, new_ids, version_cards, recname):
+def write_report(path, ops, plan, rh, verified, sha, n0, empty0, label_of, new_ids, version_cards):
     out = []
     w = out.append
     rows, inn = totals(ops)
@@ -197,11 +182,6 @@ def write_report(path, ops, plan, held, rh, verified, sha, n0, empty0, label_of,
     w("")
     w("By make (rows): " + "; ".join("%s %d" % kv for kv in collections.Counter(o["make"] for o in ops).most_common()) + ".")
     w("")
-    w("## Held records (not added)")
-    w("")
-    for vid, rid, grp in held:
-        w("- vehicle %d: EPA %d `%s` (%s)" % (vid, rid, recname.get(rid, "?"), grp))
-    w("")
     w("## Every row (new line: label - city / hwy / comb, engine, transmission, drive, fuel, yearly cost)")
     w("")
     ids = iter(new_ids)
@@ -229,7 +209,7 @@ def dry_run(zip_path, print_ops=False):
         if V9.bare_count(cur) != BARE_FROZEN:
             raise PlanError("bare owner-manual rows are not %d" % BARE_FROZEN)
         plates = epa_name_rules.fleet_plates(cur)
-        ops, held = discover(cur, by_ym, plates)
+        ops = discover(cur, by_ym, plates)
         if print_ops:
             say("    OPS_SHA256 = %r" % ops_sha(ops))
             say("    EXPECT = %r    # (rows, lines added)" % (totals(ops),))
@@ -255,7 +235,7 @@ def dry_run(zip_path, print_ops=False):
         new = set(new_ids)
         if any(x["fe_id"] not in new for x in labels):
             raise PlanError("the label plan would touch %d existing line(s)" % sum(x["fe_id"] not in new for x in labels))
-        if discover(mc, by_ym, plates)[0]:
+        if discover(mc, by_ym, plates):
             raise PlanError("a second run of the rule would still add lines")
         if C12.discover(mc, C12.index(by_ym)):
             raise PlanError("the yearly-cost rule (part 12) would change costs after the fill")
@@ -272,8 +252,8 @@ def dry_run(zip_path, print_ops=False):
         raise PlanError("the in-memory copy numbers new lines from %d, the database from %d" % (first, first_id))
     say("")
     say("SUMMARY")
-    say("  rows without a line %d; rows that gain lines %d (verified %d); lines added %d; held records %d" % (
-        empty0, rows, sum(o["id"] in verified for o in ops), inn, len(held)))
+    say("  rows without a line %d; rows that gain lines %d (verified %d); lines added %d" % (
+        empty0, rows, sum(o["id"] in verified for o in ops), inn))
     say("  kinds: %s" % dict(collections.Counter(k for p in plan for k in p["kinds"])))
     say("  two-cost lines (no yearly cost) %d; search cards showing a version %d" % (
         sum(1 for p in plan for x in p["insert"] if x[V9.COST] is None), version_cards))
@@ -287,9 +267,8 @@ def dry_run(zip_path, print_ops=False):
              "plates_sha256": plates_sha, "fleet": fleet, "lines_before": n0, "first_new_id": first_id,
              "new_ids": new_ids, "ops": plan, "labels": labels}
     sha = V9.plan_sha(saved)
-    recname = {r["id"]: r["name"] for recs in by_ym.values() for r in recs}
     report = os.path.join(ROOT, "_fe_empty_rows_dry_run_%s.md" % datetime.date.today().isoformat())
-    write_report(report, ops, plan, held, rh, verified, sha, n0, empty0, label_of, new_ids, version_cards, recname)
+    write_report(report, ops, plan, rh, verified, sha, n0, empty0, label_of, new_ids, version_cards)
     with io.open(PLAN_FILE, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(dict(saved, sha256=sha), fh, sort_keys=True, indent=1)
     say("  report: %s" % report)

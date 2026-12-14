@@ -4,8 +4,8 @@ Rule under test (Robert, "Accept the rule"): a vehicle with no fuel-economy line
 any row - every record EPA lists under its own names (part 9) and the versions of ruling (c) (part 10), one line per
 distinct city / highway / combined / engine size / transmission / drive, from the first record in EPA's file that
 holds them. Out: electric and fuel-cell records, chassis cabs, incomplete records, another vehicle's records,
-special-purpose versions, and two held kinds - EPA's shared cargo-van / Grand Caravan name and long-wheelbase (LWB)
-names. Yearly cost as item (d): the one cost of the EPA records behind the line, none when they differ. A row that
+special-purpose versions (EPA's shared C/V cargo-van / Grand Caravan name among them) and longer bodies (long-wheelbase
+(LWB) names among them) - both in the shared rule since 2026-12-13. Yearly cost as item (d): the one cost of the EPA records behind the line, none when they differ. A row that
 already holds a line is not touched. Fixtures are literals.
 
     python -I -m unittest discover -s tests -t . -p "test_fe_empty_rows.py"
@@ -89,7 +89,7 @@ class TestDiscoverEmptyRows(unittest.TestCase):
     def setUp(self):
         self.rf = _rule()
         self.con = fleet()
-        self.ops, self.held = self.rf.discover(self.con.cursor(), EPA, PLATES)
+        self.ops = self.rf.discover(self.con.cursor(), EPA, PLATES)
         self.by_id = {o["id"]: o for o in self.ops}
 
     def tearDown(self):
@@ -107,10 +107,9 @@ class TestDiscoverEmptyRows(unittest.TestCase):
     def test_version_added_with_the_plain_car(self):
         self.assertEqual(self.by_id[2]["add"], [201, 202])
 
-    def test_held_kinds_stay_out(self):
-        self.assertEqual(self.by_id[3]["add"], [301])
-        self.assertNotIn(4, self.by_id)
-        self.assertEqual(self.held, [(3, 302, "cargo van / Grand Caravan shared name"), (4, 401, "long-wheelbase body")])
+    def test_cargo_van_and_long_wheelbase_stay_out(self):
+        self.assertEqual(self.by_id[3]["add"], [301])     # 302: the C/V cargo-van name
+        self.assertNotIn(4, self.by_id)                         # 401: Range Rover County LWB, a longer body
 
     def test_electric_chassis_cab_special_purpose_and_other_names_stay_out(self):
         self.assertEqual(self.by_id[6]["add"], [601])
@@ -134,7 +133,7 @@ class TestPlanEmptyRows(unittest.TestCase):
         self.rf = _rule()
         self.con = fleet()
         self.cur = self.con.cursor()
-        self.ops, _h = self.rf.discover(self.cur, EPA, PLATES)
+        self.ops = self.rf.discover(self.cur, EPA, PLATES)
 
     def tearDown(self):
         self.con.close()
@@ -177,7 +176,7 @@ class TestAppliedEmptyRows(unittest.TestCase):
         self.rf = _rule()
         self.con = fleet()
         self.cur = self.con.cursor()
-        ops, _h = self.rf.discover(self.cur, EPA, PLATES)
+        ops = self.rf.discover(self.cur, EPA, PLATES)
         v9.apply_ops(self.cur, self.rf.plan_ops(self.cur, EPA, PLATES, ops))
         lf.ensure_columns(self.cur)
         lf.apply(self.cur, lf.plan_labels(self.cur, EPA, PLATES))
@@ -198,9 +197,7 @@ class TestAppliedEmptyRows(unittest.TestCase):
         self.assertTrue(all(lbl for _c, _i, lbl in rows))
 
     def test_second_run_finds_nothing(self):
-        ops, held = self.rf.discover(self.cur, EPA, PLATES)
-        self.assertEqual(ops, [])
-        self.assertEqual(held, [(4, 401, "long-wheelbase body")])      # the Range Rover row stays empty
+        self.assertEqual(self.rf.discover(self.cur, EPA, PLATES), [])
 
     def test_yearly_cost_rule_would_change_nothing(self):
         import _repair_fuel_economy_cost as c12
