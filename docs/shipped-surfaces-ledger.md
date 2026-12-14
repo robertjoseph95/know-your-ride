@@ -32,7 +32,10 @@ Invariant tags: **[CI]** = checkable from tracked files alone (runs in GitHub Ac
   replaced by `_repair_fuel_economy_revised.py`, 2026-12-01): every version EPA lists under the
   nameplate, labelled. The yearly cost `mpg[].cost` is EPA's current cost for the records behind
   the line (`fuel_economy.epa_ids`), written by `_repair_fuel_economy_cost.py` (2026-12-13, from the
-  pinned file); a line whose EPA records carry two different costs ships none.
+  pinned file); a line whose EPA records carry two different costs ships none. A row ships no two
+  identical lines: the copies the May 2026 pulls left (one line per EPA record with the same
+  figures) were removed by `_repair_fuel_economy_copies.py` (2026-12-13); the kept line lists every
+  EPA record behind it.
 - **Current guards:** build-time `_assert_gate_sources` + `_strip_unverified`/`enforce_ver0`
   + 3 `PAYLOAD GUARD` aborts; commit-time `_deploy_check.py` content scan + index↔blob
   desync check.
